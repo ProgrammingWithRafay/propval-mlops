@@ -49,10 +49,31 @@ def validate_dataframe(df: pd.DataFrame, require_target: bool = True) -> None:
     if non_numeric:
         raise ValueError(f"Non-numeric columns detected: {non_numeric}")
 
-    # TODO (Milestone 1 — Airflow Validation): Add domain-range assertions here
-    # (for example: MedInc > 0, HouseAge >= 0, AveRooms > 0, Population > 0,
-    # Latitude in [32.0, 42.5], Longitude in [-125.0, -114.0]) and raise
-    # ValueError if any records violate these bounds.
+    domain_checks = [
+        ("MedInc", lambda s: s <= 0, "<= 0 (expected > 0)"),
+        ("HouseAge", lambda s: s < 0, "< 0 (expected >= 0)"),
+        ("AveRooms", lambda s: s <= 0, "<= 0 (expected > 0)"),
+        ("Population", lambda s: s <= 0, "<= 0 (expected > 0)"),
+        ("Latitude", lambda s: (s < 32.0) | (s > 42.5), "outside [32.0, 42.5]"),
+        (
+            "Longitude",
+            lambda s: (s < -125.0) | (s > -114.0),
+            "outside [-125.0, -114.0]",
+        ),
+    ]
+    violations: list[str] = []
+    for col, is_invalid, description in domain_checks:
+        if col not in df.columns:
+            continue
+        bad_count = int(is_invalid(df[col]).sum())
+        if bad_count > 0:
+            row_label = "row" if bad_count == 1 else "rows"
+            violations.append(f"{col}: {bad_count} {row_label} {description}")
+
+    if violations:
+        raise ValueError(
+            "Domain-range violations detected: " + "; ".join(violations)
+        )
 
 
 def split_features_target(df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.Series]:
