@@ -9,3 +9,5 @@ data/*
 
 artifacts/*
 !artifacts/.gitkeep
+
+scratch/
