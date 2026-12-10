@@ -1,9 +1,39 @@
+# Astro / Airflow runtime files
 astro
-.git
-.env
 airflow_settings.yaml
 logs/
-.venv
 airflow.db
 airflow.cfg
 .astro/standalone/
+
+# Version control & local environments
+.git
+.git/
+.gitignore
+.venv
+.venv/
+.env
+*.pem
+
+# Python caches & local temporary files
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.tmp
+*.log
+.pytest_cache/
+.DS_Store
+Thumbs.db
+scratch/
+
+# Local datasets, media, archives, and non-champion artifacts
+data/
+*.png
+*.pdf
+*.zip
+artifacts/archive/
+artifacts/tmp/
+artifacts/predictions/
+artifacts/prediction_log.jsonl
