@@ -13,6 +13,7 @@ import logging
 from pathlib import Path
 import re
 import sys
+import time
 from typing import Any
 
 from airflow.sdk import TriggerRule, dag, get_current_context, task
@@ -25,9 +26,9 @@ if str(PROJECT_ROOT) not in sys.path:
 DATA_DIR = PROJECT_ROOT / "data"
 ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
 
+from include.ml.evaluate import evaluate_model
 from include.ml.preprocess import FEATURE_COLUMNS, TARGET_COLUMN, validate_dataframe
-
-# Downstream model training tasks will import from include.ml.train here later.
+from include.ml.train import train_model
 
 logger = logging.getLogger("airflow.task")
 
@@ -123,12 +124,119 @@ def retrain_and_promote_pipeline():
             "null_count": 0,
         }
 
+    @task
+    def train_random_forest(validate_info: dict[str, Any]) -> dict[str, Any]:
+        """Train RandomForest candidate pipeline on validated data."""
+        context = get_current_context()
+        work_dir = run_dir(context["run_id"])
+        model_path = work_dir / "model_random_forest.joblib"
+
+        start = time.perf_counter()
+        saved_path = train_model(
+            data_path=validate_info["validated_path"],
+            output_path=model_path,
+            model_name="random_forest",
+            random_state=42,
+        )
+        train_seconds = round(time.perf_counter() - start, 2)
+        train_rows = int(validate_info["total_rows"])
+
+        logger.info(
+            "Trained random_forest (RandomForest) on %d rows in %.2fs -> %s",
+            train_rows,
+            train_seconds,
+            saved_path,
+        )
+
+        return {
+            "model_name": "random_forest",
+            "model_family": "RandomForest",
+            "model_path": str(saved_path),
+            "train_rows": train_rows,
+            "train_seconds": train_seconds,
+        }
+
+    @task
+    def train_hist_gb(validate_info: dict[str, Any]) -> dict[str, Any]:
+        """Train HistGB candidate pipeline on validated data."""
+        context = get_current_context()
+        work_dir = run_dir(context["run_id"])
+        model_path = work_dir / "model_hist_gb.joblib"
+
+        start = time.perf_counter()
+        saved_path = train_model(
+            data_path=validate_info["validated_path"],
+            output_path=model_path,
+            model_name="hist_gb",
+            random_state=42,
+        )
+        train_seconds = round(time.perf_counter() - start, 2)
+        train_rows = int(validate_info["total_rows"])
+
+        logger.info(
+            "Trained hist_gb (HistGB) on %d rows in %.2fs -> %s",
+            train_rows,
+            train_seconds,
+            saved_path,
+        )
+
+        return {
+            "model_name": "hist_gb",
+            "model_family": "HistGB",
+            "model_path": str(saved_path),
+            "train_rows": train_rows,
+            "train_seconds": train_seconds,
+        }
+
+    @task
+    def evaluate_candidates(
+        rf_info: dict[str, Any],
+        hgb_info: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Evaluate both candidate models on data/eval_holdout.csv."""
+        eval_path = DATA_DIR / "eval_holdout.csv"
+        results: list[dict[str, Any]] = []
+
+        for candidate in (rf_info, hgb_info):
+            metrics = evaluate_model(
+                model_path=candidate["model_path"],
+                eval_path=eval_path,
+                metrics_path=None,
+                model_family=candidate["model_family"],
+                random_state=42,
+            )
+            result = {
+                "model_name": candidate["model_name"],
+                "model_family": candidate["model_family"],
+                "model_path": candidate["model_path"],
+                "rmse": float(metrics["rmse"]),
+                "mae": float(metrics["mae"]),
+                "r2": float(metrics["r2"]),
+                "eval_rows": int(metrics["eval_rows"]),
+            }
+            logger.info(
+                "Candidate %s (%s) -> RMSE=%.4f | MAE=%.4f | R2=%.4f (eval_rows=%d)",
+                result["model_name"],
+                result["model_family"],
+                result["rmse"],
+                result["mae"],
+                result["r2"],
+                result["eval_rows"],
+            )
+            results.append(result)
+
+        return results
+
     merged = merge_datasets()
     validated = validate_training_data(merged)
-    merged >> validated
+    rf_info = train_random_forest(validated)
+    hgb_info = train_hist_gb(validated)
+    eval_results = evaluate_candidates(rf_info, hgb_info)
 
-    # Parallel model training, evaluation, champion-vs-challenger branching,
-    # promotion, and final join tasks will be wired downstream of `validated` here.
+    merged >> validated >> [rf_info, hgb_info] >> eval_results
+
+    # Remaining downstream tasks to be wired after `eval_results`:
+    # choose_branch >> [promote_challenger, keep_current_champion] >> log_pipeline_summary
 
 
 retrain_and_promote_pipeline()
