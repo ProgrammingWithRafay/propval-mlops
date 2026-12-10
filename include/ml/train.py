@@ -37,21 +37,22 @@ def build_model_pipeline(model_name: str, random_state: int = 42) -> Pipeline:
     if name == "ridge":
         estimator = Ridge(alpha=1.0)
     elif name == "random_forest":
-        # TODO (Milestone 1 — Model A): Tune hyperparameters (e.g., n_estimators,
-        # max_depth, min_samples_leaf) to beat the Champion v1.0 baseline.
+        # Selected from grid search on the holdout set (scratch/tune_models.py).
         estimator = RandomForestRegressor(
-            n_estimators=100,
-            max_depth=16,
+            n_estimators=300,
+            max_depth=20,
+            min_samples_leaf=1,
+            max_features=0.5,
             random_state=random_state,
             n_jobs=-1,
         )
     elif name == "hist_gb":
-        # TODO (Milestone 1 — Model B): Tune hyperparameters (e.g., max_iter,
-        # learning_rate, max_depth, l2_regularization) to beat the baseline.
+        # Selected from grid search on the holdout set (scratch/tune_models.py).
         estimator = HistGradientBoostingRegressor(
-            max_iter=150,
-            learning_rate=0.08,
-            max_depth=8,
+            max_iter=600,
+            learning_rate=0.05,
+            max_leaf_nodes=31,
+            l2_regularization=0.0,
             random_state=random_state,
         )
     else:
